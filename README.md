@@ -1,50 +1,172 @@
-# Welcome to your Expo app 👋
+# Snapfill
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An endless casual block puzzle game for Android and iOS. Drag pieces onto an 8×8 grid, fill rows and columns to clear them, and survive as long as possible.
 
-## Get started
+---
 
-1. Install dependencies
+## Tech Stack
 
-   ```bash
-   npm install
-   ```
+| Layer | Library | Version |
+|---|---|---|
+| Framework | Expo SDK | 54.0 |
+| Runtime | React Native | 0.81.5 |
+| Routing | Expo Router | 6.x |
+| Language | TypeScript | strict |
+| Animations | React Native Reanimated | 4.1 |
+| Gestures | React Native Gesture Handler | 2.28 |
+| State | Zustand | 5.x |
+| Storage | expo-sqlite | 16.x |
+| Ads | react-native-google-mobile-ads | — |
+| Tests | Jest + jest-expo | 29 / 54 |
 
-2. Start the app
+---
 
-   ```bash
-   npx expo start
-   ```
+## Project Structure
 
-In the output, you'll find options to open the app in a
+```
+app/
+  _layout.tsx         Root layout — GestureHandlerRootView, SafeAreaProvider, SQLiteProvider
+  index.tsx           Home / start screen
+  game.tsx            Main game screen
+  game-over.tsx       Game over modal (transparent overlay)
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+components/
+  Board.tsx           8×8 grid with ghost overlay and line-clear flash animation
+  BlockPiece.tsx      Renders any piece shape at any cell size
+  PieceTray.tsx       3-slot tray with PanGesture handlers
+  BannerAdFooter.tsx  AdMob banner with graceful Expo Go fallback
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+lib/
+  pieceLibrary.ts     13 piece shapes and their fixed colors
+  gameLogic.ts        All pure game logic (placement, clears, scoring, generation)
+  constants.ts        Responsive CELL_SIZE, board dimensions, color palette
+  database.ts         expo-sqlite high score persistence
 
-## Get a fresh project
+store/
+  gameStore.ts        Zustand store — board, trayPieces, score, highScore, clearEvent
 
-When you're ready, run:
-
-```bash
-npm run reset-project
+__tests__/
+  pieceLibrary.test.ts   9 tests for piece definitions
+  gameLogic.test.ts      39 tests for all pure game logic
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+---
 
-## Learn more
+## Game Rules
 
-To learn more about developing your project with Expo, look at the following resources:
+- 8×8 grid board
+- 3 pieces shown in a tray at all times
+- Drag a piece from the tray onto the board to place it
+- Pieces have **fixed orientation** — no rotation
+- A full row **or** column clears immediately
+- The tray refills only when **all 3** pieces are placed
+- Game over when no valid placement exists for any remaining tray piece
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Scoring
 
-## Join the community
+| Event | Points |
+|---|---|
+| Cell placed | +1 per cell |
+| 1 line cleared | +10 bonus |
+| 2 lines simultaneously | +30 bonus |
+| 3+ lines simultaneously | +60 bonus |
 
-Join our community of developers creating universal apps.
+Rows and columns both count — clearing 1 row + 1 column at once = 2-line bonus (+30 pts).
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Piece Generation
+
+Pieces are not purely random. The generator:
+1. Builds a **weighted pool** — small pieces (≤4 cells) get 2× weight when board occupancy exceeds 50%
+2. Runs a **solvability check** before each piece is finalised — rerolls up to 10 attempts if no valid placement exists on the current board
+3. Falls back to the 1×1 single block if all attempts fail
+
+This guarantees the player always has a legal move when new pieces arrive.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 18+
+- Expo CLI: `npm install -g expo`
+- EAS CLI (for builds): `npm install -g eas-cli`
+
+### Install
+
+```bash
+npm install
+```
+
+### Run (Expo Go)
+
+```bash
+npx expo start
+```
+
+> **Note:** AdMob banner ads require a native build and will not appear in Expo Go — the component silently returns `null`.
+
+### Run Tests
+
+```bash
+npm test
+npm run test:coverage
+```
+
+---
+
+## Building with EAS
+
+### Development build (enables ads + all native modules)
+
+```bash
+eas build --profile development --platform android
+```
+
+### Preview build (share with testers)
+
+```bash
+eas build --profile preview --platform android
+```
+
+### Production
+
+```bash
+eas build --profile production --platform android --auto-submit
+```
+
+---
+
+## AdMob Configuration
+
+| Setting | Value |
+|---|---|
+| Android App ID | `ca-app-pub-3406079100510997~5471178479` |
+| Banner Unit ID | `ca-app-pub-3406079100510997/4294703880` |
+| iOS App ID | *(not yet configured — replace placeholder in `app.json`)* |
+
+In `__DEV__` builds the banner uses Google's public test ID automatically. Real IDs activate in production builds only.
+
+---
+
+## Architecture Notes
+
+### Drag System
+
+Shared values (`dragX`, `dragY`, `isDragging`, `activePieceIndex`) live in the game screen and are passed into `PieceTray`. Gesture callbacks update these on the **UI thread** for 60fps floating piece movement. Ghost cell calculation (`updateGhost`) runs on the **JS thread** via `runOnJS` — one-frame lag that is imperceptible for a ghost preview.
+
+The floating piece renders in a full-screen `pointerEvents="none"` overlay via `Animated.View` + `useAnimatedStyle`. Ghost alignment uses `Math.floor` so the ghost snaps to the cell the piece top-left is **currently in**, matching the visual position exactly.
+
+### State Flow
+
+```
+Home screen  →  newGame()        →  /game
+/game        →  placeTrayPiece() →  board updates → clearEvent triggers flash
+             →  gameOver = true  →  navigate /game-over
+/game-over   →  newGame()        →  /game  (Play Again)
+             →  router.replace('/') →  Home  (Exit)
+```
+
+### SQLite Persistence
+
+High score is stored in `snapfill.db`. The DB is initialised once in `_layout.tsx` via the `RootInit` component. The Zustand store holds the `db` reference after first init so subsequent screens skip re-initialisation.
