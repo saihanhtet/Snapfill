@@ -43,6 +43,13 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "6004559e-f38b-459a-aab6-445ca43cc80c"
+      }
+    },
+    "owner": "hanhtetsan"
   }
 }
